@@ -1,0 +1,99 @@
+{
+  "entities": {
+    "AdminMember": {
+      "title": "AdminMember",
+      "description": "Registry of additional admin user UIDs.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Admin Firebase Auth UID." },
+        "addedBy": { "type": "string", "description": "UID of the admin who granted access." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "addedBy", "createdAt"]
+    },
+    "AdminPinSecret": {
+      "title": "AdminPinSecret",
+      "description": "Strictly admin-only salted SHA-256 hash of the customizable Admin Panel PIN. Never readable by students.",
+      "type": "object",
+      "properties": {
+        "pinHash": { "type": "string", "description": "64-char hex SHA-256 hash of pinSalt + ':' + pin." },
+        "pinSalt": { "type": "string", "description": "Random hex salt used to hash the admin PIN." },
+        "updatedBy": { "type": "string", "description": "UID of admin who last changed the PIN." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()." }
+      },
+      "required": ["pinHash", "pinSalt", "updatedBy", "updatedAt"]
+    },
+    "AppSettings": {
+      "title": "AppSettings",
+      "description": "Public non-sensitive academy settings (bKash number and custom logo styling).",
+      "type": "object",
+      "properties": {
+        "bkashNumber": { "type": "string", "description": "bKash Personal number for Send Money payments." },
+        "logoBase64": { "type": "string", "description": "Optional compressed custom logo encoded as Base64." },
+        "logoZoom": { "type": "integer", "description": "Logo scale percentage between 100 and 200." },
+        "logoFit": { "type": "string", "enum": ["cover", "contain"], "description": "Logo ContentScale mode." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()." }
+      },
+      "required": ["bkashNumber", "logoZoom", "logoFit", "updatedAt"]
+    },
+    "Suggestion": {
+      "title": "Suggestion",
+      "description": "Public academic suggestion or note product available for free or instant unlock via bKash payment.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "description": "Suggestion headline." },
+        "className": { "type": "string", "enum": ["৬ষ্ঠ শ্রেণি", "৭ম শ্রেণি", "৮ম শ্রেণি", "৯ম-১০ম শ্রেণি", "এসএসসি", "এইচএসসি"] },
+        "type": { "type": "string", "enum": ["PDF", "DOC"] },
+        "price": { "type": "integer", "description": "Price in BDT (0 means free)." },
+        "fileUrl": { "type": "string", "description": "Optional direct download URL." },
+        "description": { "type": "string", "description": "Summary description or preview notes." },
+        "published": { "type": "boolean", "description": "Whether visible to students." },
+        "createdBy": { "type": "string", "description": "Admin UID who created the item." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()." }
+      },
+      "required": ["title", "className", "type", "price", "published", "createdBy", "createdAt", "updatedAt"]
+    },
+    "PaymentRequest": {
+      "title": "PaymentRequest",
+      "description": "bKash payment receipt recorded for admin audit upon instant auto-unlock. Readable only by admin.",
+      "type": "object",
+      "properties": {
+        "suggestionId": { "type": "string", "description": "Referenced suggestion document ID." },
+        "itemTitle": { "type": "string", "description": "Snapshot title of the suggestion." },
+        "itemClassName": { "type": "string", "description": "Snapshot class name." },
+        "itemType": { "type": "string", "enum": ["PDF", "DOC"] },
+        "amount": { "type": "integer", "description": "Exact payment amount matching the suggestion price." },
+        "studentName": { "type": "string", "description": "Name entered by student during payment." },
+        "senderPhone": { "type": "string", "description": "bKash sender mobile number." },
+        "trxId": { "type": "string", "description": "Uppercase bKash Transaction ID." },
+        "status": { "type": "string", "enum": ["auto_approved", "verified", "rejected"], "description": "Starts as auto_approved for instant access; admin can verify or reject." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()." }
+      },
+      "required": ["suggestionId", "itemTitle", "itemClassName", "itemType", "amount", "studentName", "senderPhone", "trxId", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminMember" },
+      "description": "Additional admin user registry."
+    },
+    "/admin_secrets/{secretId}": {
+      "schema": { "$ref": "#/entities/AdminPinSecret" },
+      "description": "Admin-only customizable PIN hash and salt."
+    },
+    "/app_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/AppSettings" },
+      "description": "Public academy configuration (bKash number and custom logo)."
+    },
+    "/suggestions/{suggestionId}": {
+      "schema": { "$ref": "#/entities/Suggestion" },
+      "description": "Public academic suggestions catalog."
+    },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/PaymentRequest" },
+      "description": "Admin-readable bKash payment receipts submitted on auto-unlock."
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "CCS Academy",
+  "description": "Premium academic suggestions, notes, and PDF/DOC study materials for Class 6 to HSC with bKash payment verification, student accounts, and a secure customizable Admin panel.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

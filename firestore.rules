@@ -1,0 +1,240 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions & Zero-Trust Primitives
+    // ===============================================================
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // Bootstrapped primary admin verified by email_verified == true (zero DB reads).
+    function isPrimaryAdmin() {
+      return isSignedIn() &&
+        request.auth.token.email == 'social.pge.csd@gmail.com' &&
+        request.auth.token.email_verified == true;
+    }
+
+    // Full admin check including server/admin-managed /admins/{uid} registry.
+    function isAdmin() {
+      return isPrimaryAdmin() ||
+        (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidClassName(cls) {
+      return cls in ['৬ষ্ঠ শ্রেণি', '৭ম শ্রেণি', '৮ম শ্রেণি', '৯ম-১০ম শ্রেণি', 'এসএসসি', 'এইচএসসি'];
+    }
+
+    function isValidDocType(t) {
+      return t in ['PDF', 'DOC'];
+    }
+
+    // ===============================================================
+    // Schema Validation Helpers (Anti-Update-Gap)
+    // ===============================================================
+
+    function isValidAdminMember(data, pathUserId) {
+      return data.userId is string && data.userId == pathUserId &&
+        isValidId(data.userId) &&
+        data.addedBy is string && data.addedBy.size() >= 1 && data.addedBy.size() <= 128 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidPinConfig(data) {
+      return data.pinHash is string && data.pinHash.size() == 64 &&
+        data.pinHash.matches('^[a-f0-9]{64}$') &&
+        data.pinSalt is string && data.pinSalt.size() >= 16 && data.pinSalt.size() <= 64 &&
+        data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAppSettings(data) {
+      return data.bkashNumber is string && data.bkashNumber.size() >= 10 && data.bkashNumber.size() <= 20 &&
+        (!('logoBase64' in data) || (data.logoBase64 is string && data.logoBase64.size() <= 150000)) &&
+        data.logoZoom is int && data.logoZoom >= 100 && data.logoZoom <= 200 &&
+        data.logoFit is string && data.logoFit in ['cover', 'contain'] &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSuggestion(data) {
+      return data.title is string && data.title.size() >= 2 && data.title.size() <= 200 &&
+        data.className is string && isValidClassName(data.className) &&
+        data.type is string && isValidDocType(data.type) &&
+        data.price is int && data.price >= 0 && data.price <= 100000 &&
+        (!('fileUrl' in data) || (data.fileUrl is string && data.fileUrl.size() <= 500)) &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 2000)) &&
+        data.published is bool &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPayment(data) {
+      return data.suggestionId is string && isValidId(data.suggestionId) &&
+        data.itemTitle is string && data.itemTitle.size() >= 1 && data.itemTitle.size() <= 200 &&
+        data.itemClassName is string && isValidClassName(data.itemClassName) &&
+        data.itemType is string && isValidDocType(data.itemType) &&
+        data.amount is int && data.amount >= 1 && data.amount <= 100000 &&
+        data.studentName is string && data.studentName.size() >= 2 && data.studentName.size() <= 100 &&
+        data.senderPhone is string && data.senderPhone.size() >= 10 && data.senderPhone.size() <= 20 &&
+        data.trxId is string && data.trxId.size() >= 4 && data.trxId.size() <= 40 &&
+        data.status is string && data.status in ['auto_approved', 'verified', 'rejected'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // ===============================================================
+    // Global Default-Deny Safety Net
+    // ===============================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ===============================================================
+    // 1. Admin Registry (Strictly protected)
+    // ===============================================================
+    match /admins/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isPrimaryAdmin();
+
+      allow create: if isAdmin() && isValidId(userId) &&
+        incoming().keys().hasAll(['userId', 'addedBy', 'createdAt']) &&
+        incoming().keys().hasOnly(['userId', 'addedBy', 'createdAt']) &&
+        incoming().addedBy == request.auth.uid &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidAdminMember(incoming(), userId);
+
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // ===============================================================
+    // 2. Admin Secrets (Customizable Admin PIN Hash - Admin ONLY)
+    // ===============================================================
+    match /admin_secrets/{secretId} {
+      allow get: if isAdmin() && isValidId(secretId);
+      allow list: if isPrimaryAdmin();
+
+      allow create: if isAdmin() && isValidId(secretId) &&
+        incoming().keys().hasAll(['pinHash', 'pinSalt', 'updatedBy', 'updatedAt']) &&
+        incoming().keys().hasOnly(['pinHash', 'pinSalt', 'updatedBy', 'updatedAt']) &&
+        incoming().updatedBy == request.auth.uid &&
+        isValidTimestamp(incoming().updatedAt) &&
+        isValidPinConfig(incoming());
+
+      allow update: if isAdmin() && isValidId(secretId) &&
+        isValidPinConfig(incoming()) &&
+        incoming().updatedBy == request.auth.uid &&
+        isValidTimestamp(incoming().updatedAt) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['pinHash', 'pinSalt', 'updatedBy', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(secretId);
+    }
+
+    // ===============================================================
+    // 3. App Settings (Public non-PII bKash number & logo; Admin writes)
+    // ===============================================================
+    match /app_settings/{settingId} {
+      allow get: if isValidId(settingId) && settingId == 'public';
+      allow list: if false;
+
+      allow create: if isAdmin() && isValidId(settingId) &&
+        incoming().keys().hasAll(['bkashNumber', 'logoZoom', 'logoFit', 'updatedAt']) &&
+        incoming().keys().hasOnly(['bkashNumber', 'logoBase64', 'logoZoom', 'logoFit', 'updatedAt']) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        isValidAppSettings(incoming());
+
+      allow update: if isAdmin() && isValidId(settingId) &&
+        isValidAppSettings(incoming()) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['bkashNumber', 'logoBase64', 'logoZoom', 'logoFit', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // ===============================================================
+    // 4. Suggestions Catalog (Public read of published items; Admin writes)
+    // ===============================================================
+    match /suggestions/{suggestionId} {
+      allow get: if isValidId(suggestionId) && (existing().published == true || isAdmin());
+      allow list: if resource.data.published == true || isPrimaryAdmin();
+
+      allow create: if isAdmin() && isValidId(suggestionId) &&
+        incoming().keys().hasAll(['title', 'className', 'type', 'price', 'published', 'createdBy', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['title', 'className', 'type', 'price', 'fileUrl', 'description', 'published', 'createdBy', 'createdAt', 'updatedAt']) &&
+        incoming().createdBy == request.auth.uid &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        isValidSuggestion(incoming());
+
+      allow update: if isAdmin() && isValidId(suggestionId) &&
+        isValidSuggestion(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestamp(incoming().updatedAt) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'className', 'type', 'price', 'fileUrl', 'description', 'published', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(suggestionId);
+    }
+
+    // ===============================================================
+    // 5. Payment Receipts (Validated write-only dropbox for instant unlock; Admin reads/audits)
+    // ===============================================================
+    match /payments/{paymentId} {
+      allow get: if isValidId(paymentId) && isAdmin();
+      allow list: if isPrimaryAdmin();
+
+      allow create: if isValidId(paymentId) &&
+        incoming().keys().hasAll(['suggestionId', 'itemTitle', 'itemClassName', 'itemType', 'amount', 'studentName', 'senderPhone', 'trxId', 'status', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['suggestionId', 'itemTitle', 'itemClassName', 'itemType', 'amount', 'studentName', 'senderPhone', 'trxId', 'status', 'createdAt', 'updatedAt']) &&
+        incoming().status == 'auto_approved' &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        isValidPayment(incoming()) &&
+        exists(/databases/$(database)/documents/suggestions/$(incoming().suggestionId)) &&
+        get(/databases/$(database)/documents/suggestions/$(incoming().suggestionId)).data.published == true &&
+        incoming().amount == get(/databases/$(database)/documents/suggestions/$(incoming().suggestionId)).data.price;
+
+      allow update: if isValidId(paymentId) &&
+        isValidPayment(incoming()) &&
+        isAdmin() &&
+        incoming().status in ['verified', 'rejected'] &&
+        incoming().suggestionId == existing().suggestionId &&
+        incoming().itemTitle == existing().itemTitle &&
+        incoming().itemClassName == existing().itemClassName &&
+        incoming().itemType == existing().itemType &&
+        incoming().amount == existing().amount &&
+        incoming().studentName == existing().studentName &&
+        incoming().senderPhone == existing().senderPhone &&
+        incoming().trxId == existing().trxId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestamp(incoming().updatedAt) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(paymentId);
+    }
+  }
+}
