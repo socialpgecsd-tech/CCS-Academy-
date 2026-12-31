@@ -62,7 +62,6 @@ import com.example.ui.theme.CcsAcademyTheme
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.NavyPrimary
 import com.example.viewmodel.AcademyViewModel
-import com.google.firebase.firestore.FirebaseFirestore
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -95,10 +94,8 @@ private fun CcsAcademyApp() {
                 val app = checkNotNull(this[APPLICATION_KEY]) {
                     "APPLICATION_KEY missing from CreationExtras"
                 }
-                val databaseId = app.getString(R.string.firestore_database_id)
-                val db = FirebaseFirestore.getInstance(databaseId)
                 AcademyViewModel(
-                    repository = AcademyRepository(db),
+                    repository = AcademyRepository(app),
                     localAccessStore = LocalAccessStore(app),
                 )
             }

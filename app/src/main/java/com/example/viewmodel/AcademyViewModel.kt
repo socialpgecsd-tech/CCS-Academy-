@@ -14,9 +14,7 @@ import com.example.data.Suggestion
 import com.example.data.UiState
 import com.example.data.UnlockedItem
 import com.example.util.PinCrypto
-import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -41,7 +39,7 @@ class AcademyViewModel(
     private val localAccessStore: LocalAccessStore,
 ) : ViewModel() {
 
-    private val auth: FirebaseAuth = Firebase.auth
+    private val auth: FirebaseAuth? = repository.auth
 
     private val _selectedTab = MutableStateFlow(MainTab.HOME)
     val selectedTab: StateFlow<MainTab> = _selectedTab.asStateFlow()
@@ -240,7 +238,11 @@ class AcademyViewModel(
 
     fun onAdminButtonClicked() {
         viewModelScope.launch {
-            val currentUser = auth.currentUser
+            val firebaseAuth = auth ?: run {
+                emitToast("Firebase কনফিগারেশন পাওয়া যায়নি।")
+                return@launch
+            }
+            val currentUser = firebaseAuth.currentUser
             if (currentUser == null) {
                 _showAdminLoginDialog.value = true
                 return@launch
@@ -251,7 +253,7 @@ class AcademyViewModel(
                 _pinError.value = null
                 _showAdminPinDialog.value = true
             } else {
-                auth.signOut()
+                firebaseAuth.signOut()
                 _showAdminLoginDialog.value = true
                 emitToast("এই Google একাউন্টে অ্যাডমিন অ্যাক্সেস নেই।")
             }
@@ -260,7 +262,12 @@ class AcademyViewModel(
 
     fun onAdminGoogleSignInSucceeded() {
         viewModelScope.launch {
-            val user = auth.currentUser
+            val firebaseAuth = auth ?: run {
+                _showAdminLoginDialog.value = false
+                emitToast("Firebase কনফিগারেশন পাওয়া যায়নি।")
+                return@launch
+            }
+            val user = firebaseAuth.currentUser
             val isAdmin = repository.checkIsAdmin(user)
             _showAdminLoginDialog.value = false
             if (isAdmin) {
@@ -269,7 +276,7 @@ class AcademyViewModel(
                 _showAdminPinDialog.value = true
             } else {
                 _isAdminAuthenticated.value = false
-                auth.signOut()
+                firebaseAuth.signOut()
                 emitToast("এই একাউন্টে অ্যাডমিন অ্যাক্সেস নেই।")
             }
         }
@@ -277,7 +284,7 @@ class AcademyViewModel(
 
     private fun refreshAdminStatus() {
         viewModelScope.launch {
-            val user = auth.currentUser
+            val user = auth?.currentUser
             if (user != null) {
                 _isAdminAuthenticated.value = repository.checkIsAdmin(user)
             } else {

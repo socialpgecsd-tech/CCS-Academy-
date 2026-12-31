@@ -71,6 +71,19 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
+      - name: Restore google-services.json from secret (optional)
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ] && [ ! -f "app/google-services.json" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            echo "Restored app/google-services.json from secret."
+          fi
+          if [ ! -f "app/google-services.json" ]; then
+            echo "### Firebase Config Note" >> "$GITHUB_STEP_SUMMARY"
+            echo "app/google-services.json is not present in this repo. Add it (or set secret GOOGLE_SERVICES_JSON) to enable live Firebase & Admin Google Sign-In." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Grant execute permission for Gradle wrapper
         run: chmod +x ./gradlew
 
